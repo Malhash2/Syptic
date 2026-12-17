@@ -42,18 +42,22 @@ A system-wide scaffold of key *names* (no values) — e.g. a "Laravel" template 
 
 ## Open Questions
 
-- **Key derivation:** How is the 32-byte vault key derived/stored? (Password + KDF? OS keychain? Keyfile?) Needs research.
-- **Vault location on disk:** Default path vs. configurable. Security implications.
 - **Key masking in CLI output:** Visual hiding of values — toggle? Default-masked with reveal? Undecided.
 
 ## Design Decisions
 
 - Vault is always the source of truth. Two-way sync is explicitly avoided.
-- Vault encryption is whole-file: the vault serializes all secrets and encrypts the entire blob with AES-256-GCM. Values are plaintext in memory and encrypted only at rest on disk.
+- Vault encryption is whole-file envelope encryption: the vault serializes all secrets and encrypts the entire body with AES-256-GCM under a random 32-byte master key. The master key is wrapped by an Argon2id-derived KEK from the user's passphrase. Values are plaintext in memory and encrypted only at rest on disk.
+- Vault path is `$XDG_DATA_HOME/syptic/vault` (default `~/.local/share/syptic/vault`). Directory permissions are owner read/write/enter only (`rwx------`, 0700); vault file permissions are owner read/write only (`rw-------`, 0600). Settings later go in `$XDG_CONFIG_HOME`.
+- Envelope format v1 is a versioned JSON document with plaintext KDF salt/params, wrapped master key, and encrypted body. Version and KDF fields are bound as AES-GCM AAD when wrapping the master key. Stored KDF params are validated and capped on load.
+- Argon2id defaults: 32 MiB memory, time 3, threads 2; stored per-vault in header and tunable. Changing passphrase re-wraps master key only; body untouched.
+- Passphrases require at least 8 characters; init prompts twice, unlock prompts once, hidden input via `golang.org/x/term`; no env var or CLI flag in v0. An embedded top-10k common-password list is checked case-insensitively on init and passphrase change only (never unlock). No plaintext keyfile beside the vault.
+- Unlock UX v0 prompts per command/TUI session. Long-term: an agent daemon holds the master key in RAM over a local unix socket, prompts once per TTL (e.g. 15m), and `syptic lock` clears it. Same-uid processes can query while unlocked (same trust model as ssh-agent).
+- Threat model: protects stolen disk, backups, other local users, and accidental repo/dotfiles leaks. Does not protect against same-user malware or root (while the agent is unlocked, same-uid processes can query it).
 - Top-level structure is command dispatch: parse args → one of three operations (`detect`/`add`, `sync`, `drop-in`), each decomposed separately. Shared primitives (read env files, load/save vault, encrypt/decrypt) are used by multiple operations.
-- The vault is built first. The 32-byte key is passed in as an opaque blob, so key derivation (an open question) can be decided later without touching vault logic.
+- Low-level body crypto takes the 32-byte master key as an opaque `[32]byte`; the envelope layer handles passphrase → Argon2id KEK → wrapped master key.
 - Serialization is JSON via `encoding/json` — the vault serializes `[]Secret` to JSON bytes before encrypting.
-- Error handling for v0.0.1 uses sentinel errors (`ErrDecrypt`, `ErrCorrupt`) with `%w` wrapping.
+- Error handling for v0.0.1 uses sentinel errors (`ErrDecrypt`, `ErrCorrupt`, `ErrVaultExists`, `ErrWeakPassphrase`) with `%w` wrapping.
 - Secret uniqueness is (Key + Profile + Project + Environment). This allows `DATABASE_URL` to hold different values in `.env.development` vs `.env.production` within the same project without requiring the user to rename their env vars.
 - Project registration is explicit (`syptic project add`) with a convenience auto-detect when invoked from within a project directory. (`syptic launch`) type of idea.
 - Detection is scoped to `.env`-family files only. Broader secret scanning (entire repo, config files) is deferred.

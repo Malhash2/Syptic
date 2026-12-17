@@ -24,6 +24,13 @@ func Save(secrets []Secret, key [keySize]byte, path string) error {
 		return err
 	}
 
+	return writeFileAtomic(path, blob)
+}
+
+// writeFileAtomic writes data to a temp file in path's directory, then renames
+// it into place. The temp file is created with owner read/write only
+// (rw-------) permissions.
+func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".syptic-*")
 	if err != nil {
@@ -36,7 +43,7 @@ func Save(secrets []Secret, key [keySize]byte, path string) error {
 		os.Remove(tmpName)
 	}
 
-	if _, err := tmp.Write(blob); err != nil {
+	if _, err := tmp.Write(data); err != nil {
 		cleanup()
 		return fmt.Errorf("vault: write temp file: %w", err)
 	}

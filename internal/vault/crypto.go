@@ -15,6 +15,10 @@ const (
 // Encrypt encrypts plaintext with AES-256-GCM and returns
 // [nonce:12][ciphertext + auth tag]. A fresh nonce is generated per call.
 func Encrypt(plaintext []byte, key [keySize]byte) ([]byte, error) {
+	return encryptWithAAD(plaintext, key, nil)
+}
+
+func encryptWithAAD(plaintext []byte, key [keySize]byte, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, fmt.Errorf("vault: new cipher: %w", err)
@@ -31,7 +35,7 @@ func Encrypt(plaintext []byte, key [keySize]byte) ([]byte, error) {
 	}
 
 	// Seal appends ciphertext + 16-byte tag.
-	sealed := gcm.Seal(nil, nonce, plaintext, nil)
+	sealed := gcm.Seal(nil, nonce, plaintext, aad)
 
 	out := make([]byte, 0, nonceSize+len(sealed))
 	out = append(out, nonce...)
@@ -42,6 +46,10 @@ func Encrypt(plaintext []byte, key [keySize]byte) ([]byte, error) {
 // Decrypt reverses Encrypt. Failure is opaque: wrong key, tampered data,
 // and truncation all return ErrDecrypt.
 func Decrypt(blob []byte, key [keySize]byte) ([]byte, error) {
+	return decryptWithAAD(blob, key, nil)
+}
+
+func decryptWithAAD(blob []byte, key [keySize]byte, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, ErrDecrypt
@@ -59,7 +67,7 @@ func Decrypt(blob []byte, key [keySize]byte) ([]byte, error) {
 	nonce := blob[:nonceSize]
 	ciphertext := blob[nonceSize:]
 
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return nil, ErrDecrypt
 	}
