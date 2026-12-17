@@ -1,0 +1,67 @@
+package vault
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"fmt"
+)
+
+const (
+	nonceSize = 12
+	keySize   = 32
+)
+
+// Encrypt encrypts plaintext with AES-256-GCM and returns
+// [nonce:12][ciphertext + auth tag]. A fresh nonce is generated per call.
+func Encrypt(plaintext []byte, key [keySize]byte) ([]byte, error) {
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, fmt.Errorf("vault: new cipher: %w", err)
+	}
+
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("vault: new gcm: %w", err)
+	}
+
+	nonce := make([]byte, nonceSize)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, fmt.Errorf("vault: generate nonce: %w", err)
+	}
+
+	// Seal appends ciphertext + 16-byte tag.
+	sealed := gcm.Seal(nil, nonce, plaintext, nil)
+
+	out := make([]byte, 0, nonceSize+len(sealed))
+	out = append(out, nonce...)
+	out = append(out, sealed...)
+	return out, nil
+}
+
+// Decrypt reverses Encrypt. Failure is opaque: wrong key, tampered data,
+// and truncation all return ErrDecrypt.
+func Decrypt(blob []byte, key [keySize]byte) ([]byte, error) {
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, ErrDecrypt
+	}
+
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, ErrDecrypt
+	}
+
+	if len(blob) < nonceSize+gcm.Overhead() {
+		return nil, ErrDecrypt
+	}
+
+	nonce := blob[:nonceSize]
+	ciphertext := blob[nonceSize:]
+
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	if err != nil {
+		return nil, ErrDecrypt
+	}
+	return plaintext, nil
+}
