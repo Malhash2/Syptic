@@ -5,30 +5,39 @@ A local secrets (env) manager CLI tool. Encrypts and manages API keys, detects a
 ## Core Concepts
 
 ### Vault
+
 The system-wide encrypted store. Holds all secrets. The **source of truth** — changes propagate outward to projects.
 
 ### Profile
+
 A value namespace within the vault (e.g. `work`, `personal`). Allows the same key to hold different values in different contexts. A tool-wide default profile is user-configurable; individual projects can override it. Value syncing across profiles is a planned feature (share the same value between two profiles).
 
 ### Secret
+
 A single key-value pair stored encrypted in the vault. Uniquely identified by **(Key + Profile + Project + Environment)** — the same key can hold different values across different environments of the same project (e.g. `DATABASE_URL` in `.env.development` vs `.env.production`). Metadata: key (required), value (required), profile (required), project (required), environment (required), created/updated timestamps, and source (manual vs detected). Values are plaintext in memory and encrypted only at rest (whole-file encryption).
 
 ### Project
+
 A directory on disk (typically a git repo) tracked by Syptic. Contains one or more env files. A project is associated with a profile (default or explicit).
 
 ### Environment
+
 A named collection of secrets scoped to a single project, represented by a `.env`-style file (e.g. `.env`, `.env.development`, `.env.local`). Each environment is independent — Project A's "development" is completely separate from Project B's "development." Environments live within a project and are part of a Secret's identity.
 
 ### Sync
+
 One-directional: vault → env files. The vault is the source of truth. If an env file drifts, the tool warns and offers to overwrite with vault values. When a conflict is found during detection, the tool shows a diff view (similar to a git merge conflict) for the user to resolve. Single-machine only — no cross-machine transport.
 
 ### Drop-in
+
 A non-destructive write operation: takes all secrets in the vault that match the project's active profile and fills them into the project's `.env` file, but only for keys that are currently empty or missing. Keys that already have a value are left untouched, with a warning shown for each skipped key. A `--force` flag overrides this behavior and overwrites all keys with vault values.
 
 ### Detection
+
 Scanning a project's `.env`-family files for `KEY=VALUE` pairs. Detected secrets are pulled into the vault. Narrow scope: only `.env` files (broader scanning is deferred).
 
 ### Template
+
 A system-wide scaffold of key *names* (no values) — e.g. a "Laravel" template lists `DB_HOST`, `REDIS_URL`, `APP_KEY`. When applied to a project, the tool generates a `.env` skeleton and auto-fills any keys whose values already exist in the vault for the active profile. Sources: imported from `awesome-env` repo (fetched live on demand), or user-defined.
 
 ## Open Questions
@@ -44,28 +53,12 @@ A system-wide scaffold of key *names* (no values) — e.g. a "Laravel" template 
 - Top-level structure is command dispatch: parse args → one of three operations (`detect`/`add`, `sync`, `drop-in`), each decomposed separately. Shared primitives (read env files, load/save vault, encrypt/decrypt) are used by multiple operations.
 - The vault is built first. The 32-byte key is passed in as an opaque blob, so key derivation (an open question) can be decided later without touching vault logic.
 - Serialization is JSON via `encoding/json` — the vault serializes `[]Secret` to JSON bytes before encrypting.
-- Error handling for v0.0.1 uses sentinel errors (`ErrDecrypt`, `ErrCorrupt`) with `%w` wrapping. A richer error type is a later refinement.
+- Error handling for v0.0.1 uses sentinel errors (`ErrDecrypt`, `ErrCorrupt`) with `%w` wrapping.
 - Secret uniqueness is (Key + Profile + Project + Environment). This allows `DATABASE_URL` to hold different values in `.env.development` vs `.env.production` within the same project without requiring the user to rename their env vars.
-- Project registration is explicit (`syptic project add`) with a convenience auto-detect when invoked from within a project directory.
+- Project registration is explicit (`syptic project add`) with a convenience auto-detect when invoked from within a project directory. (`syptic launch`) type of idea.
 - Detection is scoped to `.env`-family files only. Broader secret scanning (entire repo, config files) is deferred.
 - Templates are system-wide, reusable across projects.
 - Profiles have a tool-wide user-configurable default, overridable per-project.
 - The tool is TUI-first (think `lazygit` style). CLI subcommands exist for scripting and user preference.
-- The tool stores per-project metadata (profile assignment, tracked env files). If a project directory is deleted from disk, Syptic marks it as "missing" rather than silently dropping it — the user must explicitly remove it.
+- The tool stores per-project metadata (profile assignment, tracked env files). If a project directory is deleted from disk, Syptic marks it as "missing" rather than silently dropping it — the user must explicitly remove it. (decision may change to dropping silently)
 - Init and profile creation are implicit/defaulted where possible — if no profile exists, a default is shipped.
-
-## Working Mode
-
-- Author writes Go day to day; no need to pace for learning or explain basics unprompted. Fill in implementations directly from provided stubs/specs; author owns structure and style.
-
-## Current Status
-
-Ported to Go (Rust implementation removed):
-- Layout: `cmd/syptic`, `internal/{vault,envfile,project,cli,template}`.
-- Vault implemented in `internal/vault`: `Secret`, `Source`, `ErrDecrypt`/`ErrCorrupt`, `Encrypt`/`Decrypt` (AES-256-GCM, key `[32]byte`), atomic `Save`/`Load` with on-disk layout `[nonce: 12][ciphertext + auth tag]`.
-- Deferred pre-v1 tasks tracked in `V1.md`.
-
-Next steps:
-1. Tests for vault.
-2. Decompose **Detection** the same way (grilling → decisions → implement).
-3. Then `sync` and `drop-in`.
