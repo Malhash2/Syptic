@@ -43,8 +43,8 @@ A system-wide scaffold of key *names* (no values) — e.g. a "Laravel" template 
 - Vault encryption is whole-file: the vault serializes all secrets and encrypts the entire blob with AES-256-GCM. Values are plaintext in memory and encrypted only at rest on disk.
 - Top-level structure is command dispatch: parse args → one of three operations (`detect`/`add`, `sync`, `drop-in`), each decomposed separately. Shared primitives (read env files, load/save vault, encrypt/decrypt) are used by multiple operations.
 - The vault is built first. The 32-byte key is passed in as an opaque blob, so key derivation (an open question) can be decided later without touching vault logic.
-- Serialization is JSON via serde + serde_json — the vault serializes `Vec<Secret>` to JSON bytes before encrypting.
-- Error handling for v0.0.1 is `Box<dyn std::error::Error>` (provisional). A custom `VaultError` enum is the eventual refinement.
+- Serialization is JSON via `encoding/json` — the vault serializes `[]Secret` to JSON bytes before encrypting.
+- Error handling for v0.0.1 uses sentinel errors (`ErrDecrypt`, `ErrCorrupt`) with `%w` wrapping. A richer error type is a later refinement.
 - Secret uniqueness is (Key + Profile + Project + Environment). This allows `DATABASE_URL` to hold different values in `.env.development` vs `.env.production` within the same project without requiring the user to rename their env vars.
 - Project registration is explicit (`syptic project add`) with a convenience auto-detect when invoked from within a project directory.
 - Detection is scoped to `.env`-family files only. Broader secret scanning (entire repo, config files) is deferred.
@@ -54,23 +54,18 @@ A system-wide scaffold of key *names* (no values) — e.g. a "Laravel" template 
 - The tool stores per-project metadata (profile assignment, tracked env files). If a project directory is deleted from disk, Syptic marks it as "missing" rather than silently dropping it — the user must explicitly remove it.
 - Init and profile creation are implicit/defaulted where possible — if no profile exists, a default is shipped.
 
+## Working Mode
+
+- Author writes Go day to day; no need to pace for learning or explain basics unprompted. Fill in implementations directly from provided stubs/specs; author owns structure and style.
+
 ## Current Status
 
-Locked this session:
-- Top level = command dispatch (`detect`/`add`, `sync`, `drop-in`).
-- Vault built first; the 32-byte key is an opaque blob (key derivation deferred — see Open Questions).
-- Whole-file encryption (AES-256-GCM); `Secret.value` is plaintext in memory.
-- `Secret` (provisional): `key`, `value`, `profile`, `project`, `environment`, `created_at`, `updated_at`, `source` (Manual | Detected). Vault = `Vec<Secret>`.
-- Serialization: serde + serde_json.
-- Error handling: `Box<dyn std::error::Error>` for v0.0.1 (custom `VaultError` later).
-
-Vault spec (ready to implement):
-- `save_vault(secrets: &[Secret], key: &[u8; 32], path: &Path) -> Result<(), Box<dyn std::error::Error>>`
-- `load_vault(key: &[u8; 32], path: &Path) -> Result<Vec<Secret>, Box<dyn std::error::Error>>`
-- On-disk layout: `[nonce: 12 bytes][ciphertext + auth tag]`.
-- Dependencies: add `serde` (derive feature) and `serde_json`. `aes-gcm` already present; no `rand` needed.
+Ported to Go (Rust implementation removed):
+- Layout: `cmd/syptic`, `internal/{vault,envfile,project,cli,template}`.
+- Vault implemented in `internal/vault`: `Secret`, `Source`, `ErrDecrypt`/`ErrCorrupt`, `Encrypt`/`Decrypt` (AES-256-GCM, key `[32]byte`), atomic `Save`/`Load` with on-disk layout `[nonce: 12][ciphertext + auth tag]`.
+- Deferred pre-v1 tasks tracked in `V1.md`.
 
 Next steps:
-1. Know the vault contract: fresh nonce per save; `encrypt` returns ciphertext with the 16-byte tag already appended; decrypt failure is opaque (wrong key vs corrupt file are indistinguishable); key must be exactly 32 bytes.
-2. Implement `save_vault` / `load_vault` (try-first).
-3. Then decompose **Detection** the same way (grilling → decisions → implement).
+1. Tests for vault.
+2. Decompose **Detection** the same way (grilling → decisions → implement).
+3. Then `sync` and `drop-in`.
