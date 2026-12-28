@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// validateSecret checks that a secret has every required identity field and a
-// known source. An empty Source is allowed.
+// Checks that s has required key, value, profile, project, and environment
+// fields plus a known source. An empty Source is allowed.
 func validateSecret(s Secret) error {
 	switch {
 	case s.Key == "":
@@ -28,8 +28,8 @@ func validateSecret(s Secret) error {
 	}
 }
 
-// findSecretIndex returns the index of the secret matching the identity, or -1
-// when no secret matches.
+// Scans secrets for the identity made from key, profile, project, and
+// environment. Returns the matching index or -1.
 func findSecretIndex(secrets []Secret, key, profile, project, environment string) int {
 	for i, s := range secrets {
 		if s.Key == key && s.Profile == profile && s.Project == project && s.Environment == environment {
@@ -39,10 +39,9 @@ func findSecretIndex(secrets []Secret, key, profile, project, environment string
 	return -1
 }
 
-// AddSecret inserts a new secret or updates the existing secret with the same
-// identity (key + profile + project + environment). Updates preserve CreatedAt.
-// The boolean result reports whether a new secret was created. Timestamps are
-// stored in UTC.
+// Inserts s or updates the secret with the same identity, preserving CreatedAt
+// on update. Sets timestamps to UTC, defaults an empty Source to SourceManual,
+// and reports whether a new secret was created.
 func (v *Vault) AddSecret(s Secret) (Secret, bool, error) {
 	if err := validateSecret(s); err != nil {
 		return Secret{}, false, err
@@ -78,8 +77,8 @@ func (v *Vault) AddSecret(s Secret) (Secret, bool, error) {
 	return s, true, nil
 }
 
-// DeleteSecret removes the secret matching the identity. A missing secret
-// returns ErrSecretNotFound.
+// Removes the secret matching key, profile, project, and environment. Returns
+// ErrSecretNotFound when no match exists.
 func (v *Vault) DeleteSecret(key, profile, project, environment string) error {
 	secrets, err := v.Secrets()
 	if err != nil {
@@ -95,7 +94,8 @@ func (v *Vault) DeleteSecret(key, profile, project, environment string) error {
 	return v.Save(secrets)
 }
 
-// FindSecret returns the secret matching the identity, or ErrSecretNotFound.
+// Returns the secret matching key, profile, project, and environment, or
+// ErrSecretNotFound when no match exists.
 func (v *Vault) FindSecret(key, profile, project, environment string) (Secret, error) {
 	secrets, err := v.Secrets()
 	if err != nil {

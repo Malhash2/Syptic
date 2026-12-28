@@ -7,8 +7,9 @@ import (
 	"path/filepath"
 )
 
-// Save serializes secrets, encrypts them, and atomically writes the vault
-// to path with mode 0600. A nil slice is stored as an empty JSON array.
+// Serializes secrets as JSON, encrypts the result using key, and atomically
+// writes the vault blob to path with mode 0600. A nil slice becomes an empty
+// JSON array.
 func Save(secrets []Secret, key [keySize]byte, path string) error {
 	if secrets == nil {
 		secrets = []Secret{}
@@ -27,9 +28,8 @@ func Save(secrets []Secret, key [keySize]byte, path string) error {
 	return writeFileAtomic(path, blob)
 }
 
-// writeFileAtomic writes data to a temp file in path's directory, then renames
-// it into place. The temp file is created with owner read/write only
-// (rw-------) permissions.
+// Writes data to a temp file in path's directory, then renames it into place.
+// The temp file uses owner read/write only (rw-------) permissions.
 func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".syptic-*")
@@ -58,9 +58,9 @@ func writeFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-// Load reads the vault at path, decrypts it, and decodes the secrets.
-// A missing file returns the underlying os error. Decryption failures
-// return ErrDecrypt; malformed decrypted JSON returns ErrCorrupt.
+// Reads the vault at path, decrypts it using key, and decodes the secrets.
+// A missing file returns the underlying os error. Decryption failures return
+// ErrDecrypt; malformed decrypted JSON returns ErrCorrupt.
 func Load(key [keySize]byte, path string) ([]Secret, error) {
 	blob, err := os.ReadFile(path)
 	if err != nil {
