@@ -29,6 +29,8 @@ type App struct {
 	prompter *prompter
 }
 
+// Creates an App using in for input, out for normal output, and err for prompts
+// and errors. Registers the default commands and binds a prompter to in and err.
 func New(in io.Reader, out, err io.Writer) *App {
 	return &App{
 		In:       in,
@@ -39,8 +41,8 @@ func New(in io.Reader, out, err io.Writer) *App {
 	}
 }
 
-// Run executes args and returns a process exit code. Errors are printed to
-// Err with the standard "syptic:" prefix.
+// Executes args and returns a process exit code. Prints errors to Err with the
+// "syptic:" prefix.
 func (a *App) Run(args []string) int {
 	if err := a.run(args); err != nil {
 		fmt.Fprintln(a.Err, "syptic:", err)
@@ -49,6 +51,8 @@ func (a *App) Run(args []string) int {
 	return 0
 }
 
+// Dispatches args to a registered command, maps -h and --help to help, and runs
+// the default action when args is empty.
 func (a *App) run(args []string) error {
 	if len(args) == 0 {
 		return a.defaultAction()
@@ -66,6 +70,8 @@ func (a *App) run(args []string) error {
 	return cmd.callback(a, args[1:])
 }
 
+// Creates the vault when the default path is missing, otherwise unlocks it.
+// Prints the missing-vault notice to Err.
 func (a *App) defaultAction() error {
 	path, err := vault.DefaultPath()
 	if err != nil {
@@ -82,6 +88,8 @@ func (a *App) defaultAction() error {
 	return a.unlockVaultAt(path)
 }
 
+// Rejects any args, checks that the default vault path is free, then prompts
+// for a new passphrase and creates the vault.
 func (a *App) runInit(args []string) error {
 	if err := requireNoArgs("init", args); err != nil {
 		return err
@@ -102,6 +110,8 @@ func (a *App) runInit(args []string) error {
 	return a.createVaultAt(path)
 }
 
+// Rejects any args, checks that the default vault exists, then prompts for the
+// passphrase and prints the secret count.
 func (a *App) runUnlock(args []string) error {
 	if err := requireNoArgs("unlock", args); err != nil {
 		return err
@@ -121,6 +131,8 @@ func (a *App) runUnlock(args []string) error {
 	return a.unlockVaultAt(path)
 }
 
+// Prints overall usage when args is empty, or usage and summary for the command
+// named in args[0]. Rejects extra args or unknown names.
 func (a *App) runHelp(args []string) error {
 	if len(args) > 1 {
 		return fmt.Errorf("usage: syptic help [command]")
@@ -157,6 +169,8 @@ func (a *App) runHelp(args []string) error {
 	return nil
 }
 
+// Builds the displayed command usage from name and cmd.args, omitting args when
+// empty.
 func commandUsage(name string, cmd command) string {
 	if cmd.args == "" {
 		return name
@@ -164,6 +178,8 @@ func commandUsage(name string, cmd command) string {
 	return name + " " + cmd.args
 }
 
+// Returns a usage error naming name when args is non-empty; otherwise returns
+// nil.
 func requireNoArgs(name string, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("usage: syptic %s", name)
@@ -171,13 +187,15 @@ func requireNoArgs(name string, args []string) error {
 	return nil
 }
 
+// Prompts for a new passphrase and confirmation, retrying mismatches and weak
+// passphrases, then initializes a vault at path.
 func (a *App) createVaultAt(path string) error {
 	for {
-		passphrase, err := a.prompter.readPassphrase("New passphrase: ")
+		passphrase, err := a.prompter.readHidden("New passphrase: ")
 		if err != nil {
 			return err
 		}
-		confirm, err := a.prompter.readPassphrase("Confirm passphrase: ")
+		confirm, err := a.prompter.readHidden("Confirm passphrase: ")
 		if err != nil {
 			return err
 		}
@@ -198,13 +216,10 @@ func (a *App) createVaultAt(path string) error {
 	}
 }
 
+// Prompts for the passphrase, opens the vault at path, and prints its secret
+// count to Out.
 func (a *App) unlockVaultAt(path string) error {
-	passphrase, err := a.prompter.readPassphrase("Passphrase: ")
-	if err != nil {
-		return err
-	}
-
-	v, err := vault.Open(passphrase, path)
+	v, err := a.openVaultAt(path)
 	if err != nil {
 		return err
 	}
@@ -214,4 +229,13 @@ func (a *App) unlockVaultAt(path string) error {
 	}
 	fmt.Fprintf(a.Out, "Vault unlocked at %s (%d secrets)\n", path, len(secrets))
 	return nil
+}
+
+// Prompts for the passphrase and opens the vault at path.
+func (a *App) openVaultAt(path string) (*vault.Vault, error) {
+	passphrase, err := a.prompter.readHidden("Passphrase: ")
+	if err != nil {
+		return nil, err
+	}
+	return vault.Open(passphrase, path)
 }
