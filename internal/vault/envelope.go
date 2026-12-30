@@ -75,10 +75,10 @@ type Vault struct {
 	body       []byte
 }
 
-// Init validates passphrase, creates a new envelope-encrypted vault at path,
-// and refuses to overwrite an existing vault. The parent directory is created
-// with owner read/write/enter only (rwx------) permissions, and the vault file
-// with owner read/write only (rw-------) permissions.
+// Validates passphrase, creates a new envelope-encrypted vault at path, and
+// refuses to overwrite an existing vault. Creates the parent directory with
+// owner read/write/enter only (rwx------) permissions and the vault file with
+// owner read/write only (rw-------) permissions.
 func Init(passphrase, path string) error {
 	if err := validatePassphrase(passphrase); err != nil {
 		return err
@@ -135,8 +135,9 @@ func Init(passphrase, path string) error {
 	return writeEnvelope(path, env)
 }
 
-// Open unlocks the vault at path using passphrase. A wrong passphrase returns
-// ErrDecrypt. Malformed headers or unsupported versions return ErrCorrupt.
+// Unlocks the vault at path using passphrase and verifies the body before
+// returning it. A wrong passphrase returns ErrDecrypt. Malformed headers or
+// unsupported versions return ErrCorrupt.
 func Open(passphrase, path string) (*Vault, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -180,7 +181,7 @@ func Open(passphrase, path string) (*Vault, error) {
 	}, nil
 }
 
-// Secrets decrypts and returns the secrets stored in the vault.
+// Decrypts and returns the secrets stored in the vault's current body.
 func (v *Vault) Secrets() ([]Secret, error) {
 	plaintext, err := Decrypt(v.body, v.masterKey)
 	if err != nil {
@@ -197,8 +198,9 @@ func (v *Vault) Secrets() ([]Secret, error) {
 	return secrets, nil
 }
 
-// Save encrypts secrets under the master key and atomically rewrites the vault
-// body while preserving the current passphrase wrap.
+// Serializes secrets, encrypts them under the vault's master key, and
+// atomically rewrites the vault body at the stored path. Preserves the current
+// passphrase wrap.
 func (v *Vault) Save(secrets []Secret) error {
 	if secrets == nil {
 		secrets = []Secret{}
@@ -226,8 +228,8 @@ func (v *Vault) Save(secrets []Secret) error {
 	return nil
 }
 
-// ChangePassphrase re-wraps the master key under a new passphrase. The
-// encrypted body is left untouched.
+// Validates newPassphrase, re-wraps the master key under it, and writes the
+// updated envelope to the vault path. The encrypted body is left untouched.
 func (v *Vault) ChangePassphrase(newPassphrase string) error {
 	if err := validatePassphrase(newPassphrase); err != nil {
 		return err
@@ -260,6 +262,8 @@ func (v *Vault) ChangePassphrase(newPassphrase string) error {
 	return nil
 }
 
+// Checks passphrase length and the common-password blocklist. Returns
+// ErrWeakPassphrase when either check fails.
 func validatePassphrase(passphrase string) error {
 	if utf8.RuneCountInString(passphrase) < minPassphraseLength {
 		return fmt.Errorf("%w: must be at least %d characters", ErrWeakPassphrase, minPassphraseLength)
@@ -270,6 +274,7 @@ func validatePassphrase(passphrase string) error {
 	return nil
 }
 
+// Builds default Argon2id parameters using salt as the stored KDF salt.
 func defaultKDFParams(salt []byte) kdfParams {
 	return kdfParams{
 		Name:      kdfArgon2id,
@@ -280,6 +285,8 @@ func defaultKDFParams(salt []byte) kdfParams {
 	}
 }
 
+// Derives a 32-byte key-encryption key from passphrase using the Argon2id
+// parameters in params.
 func deriveKEK(passphrase string, params kdfParams) [keySize]byte {
 	derived := argon2.IDKey(
 		[]byte(passphrase),
@@ -295,6 +302,8 @@ func deriveKEK(passphrase string, params kdfParams) [keySize]byte {
 	return key
 }
 
+// Encodes version and params as JSON for use as AES-GCM associated data when
+// wrapping the master key.
 func wrapAAD(version int, params kdfParams) []byte {
 	// encoding/json is deterministic for this struct shape (fields in declared
 	// order, no maps), so the same header always produces the same AAD.
@@ -311,6 +320,8 @@ func wrapAAD(version int, params kdfParams) []byte {
 	return aad
 }
 
+// Checks env version, KDF name, salt length, and KDF bounds. Returns
+// ErrCorrupt when any field is invalid or unsupported.
 func validateEnvelope(env *envelope) error {
 	if env.Version != envelopeVersion {
 		return fmt.Errorf("%w: unsupported vault version %d", ErrCorrupt, env.Version)
@@ -333,6 +344,7 @@ func validateEnvelope(env *envelope) error {
 	return nil
 }
 
+// Returns n cryptographically random bytes from the system random source.
 func randomBytes(n int) ([]byte, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
@@ -341,6 +353,7 @@ func randomBytes(n int) ([]byte, error) {
 	return b, nil
 }
 
+// Serializes env as JSON and atomically writes it to path.
 func writeEnvelope(path string, env envelope) error {
 	data, err := json.Marshal(env)
 	if err != nil {

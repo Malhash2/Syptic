@@ -17,11 +17,16 @@ type prompter struct {
 	br  *bufio.Reader
 }
 
+// Creates a prompter that reads from in, writes prompts to out, and buffers
+// input for non-terminal readers.
 func newPrompter(in io.Reader, out io.Writer) *prompter {
 	return &prompter{in: in, out: out, br: bufio.NewReader(in)}
 }
 
-func (p *prompter) readPassphrase(prompt string) (string, error) {
+// Writes prompt to the prompter output and reads one line from input. Hides
+// input with term.ReadPassword when input is a terminal; otherwise reads a
+// newline-terminated line.
+func (p *prompter) readHidden(prompt string) (string, error) {
 	fmt.Fprint(p.out, prompt)
 
 	if f, ok := p.in.(*os.File); ok {

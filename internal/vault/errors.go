@@ -15,4 +15,10 @@ var (
 
 	// ErrWeakPassphrase is returned when a passphrase fails policy checks.
 	ErrWeakPassphrase = errors.New("vault: weak passphrase")
+
+	// ErrSecretNotFound is returned when a secret identity cannot be found.
+	ErrSecretNotFound = errors.New("vault: secret not found")
+
+	// ErrInvalidSecret is returned when a secret is missing required fields.
+	ErrInvalidSecret = errors.New("vault: invalid secret")
 )

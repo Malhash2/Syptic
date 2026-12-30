@@ -12,12 +12,14 @@ const (
 	keySize   = 32
 )
 
-// Encrypt encrypts plaintext with AES-256-GCM and returns
+// Encrypts plaintext using key with AES-256-GCM and returns
 // [nonce:12][ciphertext + auth tag]. A fresh nonce is generated per call.
 func Encrypt(plaintext []byte, key [keySize]byte) ([]byte, error) {
 	return encryptWithAAD(plaintext, key, nil)
 }
 
+// Encrypts plaintext using key with AES-256-GCM and authenticates aad as
+// associated data. Returns [nonce:12][ciphertext + auth tag] with a fresh nonce.
 func encryptWithAAD(plaintext []byte, key [keySize]byte, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
@@ -43,12 +45,14 @@ func encryptWithAAD(plaintext []byte, key [keySize]byte, aad []byte) ([]byte, er
 	return out, nil
 }
 
-// Decrypt reverses Encrypt. Failure is opaque: wrong key, tampered data,
-// and truncation all return ErrDecrypt.
+// Decrypts blob using key. Failure is opaque: wrong key, tampered data, and
+// truncation all return ErrDecrypt.
 func Decrypt(blob []byte, key [keySize]byte) ([]byte, error) {
 	return decryptWithAAD(blob, key, nil)
 }
 
+// Decrypts blob using key and expects aad to match the associated data used
+// during encryption. Returns ErrDecrypt when decryption or authentication fails.
 func decryptWithAAD(blob []byte, key [keySize]byte, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
